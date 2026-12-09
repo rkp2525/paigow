@@ -4,7 +4,7 @@ import Confetti from './Confetti.jsx'
 export default function ResultOverlay({
   outcome, bet, isAceHighPaiGow, isFoul, foulBackName, foulFrontName,
   coachingHint, paiGowSideBet, fortuneSideBet, paiGowSideResult, fortuneSideResult,
-  onNext,
+  onNext, onRebet, onDouble, canRebet, canDouble,
 }) {
   const config = {
     WIN:  { label: 'You Win!',  cls: 'result-win',  emoji: '🎉' },
@@ -65,6 +65,14 @@ export default function ResultOverlay({
           </div>
         )}
 
+        <div className="result-actions">
+          <button className="btn-rebet" onClick={onRebet} disabled={!canRebet} title="Deal again with the same bet">
+            Rebet ${bet}
+          </button>
+          <button className="btn-rebet btn-rebet-double" onClick={onDouble} disabled={!canDouble} title="Deal again with double the bet">
+            Double ${bet * 2}
+          </button>
+        </div>
         <button className="btn-next" onClick={onNext}>Next Hand</button>
       </div>
     </div>

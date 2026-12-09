@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
-import { PHASE, dealRound, setPlayerHand, resolveRound, nextRound, MIN_BET, BET_INCREMENT } from './game/gameLogic.js'
+import { useState, useEffect, useEffectEvent, useRef } from 'react'
+import { PHASE, dealRound, setPlayerHand, undoPlayerHand, resetPlayerHand, isFoulHand, resolveRound, nextRound, SIDE_BET_AMOUNT } from './game/gameLogic.js'
 import { applyHouseWay } from './game/houseWay.js'
 import { initState, saveSession, appendAllTimeEntry, loadAllTimeHistory, loadDeckColor, saveDeckColor, loadBgColor, saveBgColor } from './store/gameStore.js'
 import { loadMuted, setMuted, playDeal, playWin, playLoss, playPush } from './sounds.js'
+import { haptic, loadHaptics, setHapticsEnabled } from './haptics.js'
 import WalletBar from './components/WalletBar.jsx'
 import DealerSection from './components/DealerSection.jsx'
 import PlayerSection from './components/PlayerSection.jsx'
@@ -22,15 +23,25 @@ export default function App() {
   const [deckColor, setDeckColor] = useState(() => loadDeckColor())
   const [bgColor, setBgColor] = useState(() => loadBgColor())
   const [muted, setMutedState] = useState(() => loadMuted())
+  const [hapticsOn, setHapticsOn] = useState(() => loadHaptics())
+  // Set after the first tap on Confirm for a fouled hand; a second tap confirms
+  const [foulArmed, setFoulArmed] = useState(false)
   const pendingHistoryEntryRef = useRef(null)
 
   const { phase, wallet, bet, playerCards, playerBack, playerFront,
     dealerBack, dealerFront, outcome, isAceHighPaiGow, isFoul,
     foulBackName, foulFrontName, backResult, frontResult, coachingHint,
     paiGowSideBet, fortuneSideBet, paiGowSideResult, fortuneSideResult,
-    handHistory } = state
+    handHistory, dealId, handUndo } = state
 
   const playerHandComplete = playerBack.length === 5 && playerFront.length === 2
+  const handIsFoul = phase === PHASE.SETTING && playerHandComplete && isFoulHand(playerBack, playerFront)
+  const canUndo = (handUndo?.length ?? 0) > 0
+  const canReset = playerBack.length + playerFront.length > 0
+  const sideTotal = (paiGowSideBet ? SIDE_BET_AMOUNT : 0) + (fortuneSideBet ? SIDE_BET_AMOUNT : 0)
+
+  // Any change to the hands disarms a pending foul confirmation
+  useEffect(() => { setFoulArmed(false) }, [playerBack, playerFront])
   const dealerRevealed = phase === 'SETTING' || phase === 'RESULT'
 
   // In Face Up: dealer cards are always shown in SETTING phase
@@ -52,7 +63,34 @@ export default function App() {
 
   function handleDeal() {
     playDeal()
+    haptic.deal()
     updateState(prev => dealRound({ ...prev, bet: prev.bet }))
+  }
+
+  // Deal again straight from the result screen. multiplier 2 doubles the bet.
+  function handleRebet(multiplier = 1) {
+    const nextBet = bet * multiplier
+    if (nextBet + sideTotal > wallet) return
+    playDeal()
+    haptic.deal()
+    updateState(prev => dealRound(nextRound({ ...prev, bet: prev.bet * multiplier })))
+  }
+
+  function handleToggleHaptics() {
+    const next = !hapticsOn
+    setHapticsOn(next)
+    setHapticsEnabled(next)
+    if (next) haptic.confirm()
+  }
+
+  function handleUndo() {
+    haptic.move()
+    updateState(prev => undoPlayerHand(prev))
+  }
+
+  function handleResetHand() {
+    haptic.move()
+    updateState(prev => resetPlayerHand(prev))
   }
 
   function handleToggleMute() {
@@ -97,6 +135,7 @@ export default function App() {
       const { back, front } = applyHouseWay(prev.playerCards)
       return setPlayerHand(prev, back, front)
     })
+    haptic.move()
   }
 
   // Record alltime entry exactly once per SETTING→RESULT transition, safe under StrictMode
@@ -106,14 +145,21 @@ export default function App() {
       appendAllTimeEntry(pendingHistoryEntryRef.current)
       setAllTimeHistory(loadAllTimeHistory())
       pendingHistoryEntryRef.current = null
-      if (state.outcome === 'WIN') playWin()
-      else if (state.outcome === 'LOSS') playLoss()
-      else if (state.outcome === 'PUSH') playPush()
+      if (state.outcome === 'WIN') { playWin(); haptic.win() }
+      else if (state.outcome === 'LOSS') { playLoss(); haptic.loss() }
+      else if (state.outcome === 'PUSH') { playPush(); haptic.push() }
     }
   }, [state.phase])
 
   function handleConfirmHand() {
-    if (state.playerBack.length !== 5 || state.playerFront.length !== 2) return
+    if (!playerHandComplete) return
+    // Fouled hands lose the bet, so make the player confirm that deliberately
+    if (handIsFoul && !foulArmed) {
+      haptic.warn()
+      setFoulArmed(true)
+      return
+    }
+    haptic.confirm()
     updateState(prev => {
       if (prev.phase !== 'SETTING') return prev
       const next = resolveRound(prev)
@@ -126,29 +172,36 @@ export default function App() {
     updateState(prev => nextRound(prev))
   }
 
-  // Keyboard shortcuts: Space/Enter advances the round (Deal → Confirm → Next),
-  // H sets the house way while setting. Handlers use functional setState, so the
-  // listener stays correct without depending on every handler identity.
-  useEffect(() => {
-    function onKeyDown(e) {
-      if (showSettings || showStats || showHistory) return
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
-      const tag = e.target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+  // Space/Enter advances the round. H, Z and R edit the hand while setting.
+  const handleShortcut = useEffectEvent(e => {
+    if (showSettings || showStats || showHistory) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    const tag = e.target?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
 
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault()
-        if (phase === PHASE.BETTING) handleDeal()
-        else if (phase === PHASE.SETTING) { if (playerHandComplete) handleConfirmHand() }
-        else if (phase === PHASE.RESULT) handleNextRound()
-      } else if ((e.key === 'h' || e.key === 'H') && phase === PHASE.SETTING) {
-        e.preventDefault()
-        handleSetByHouseWay()
-      }
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (e.target?.closest?.('button')) return
+      e.preventDefault()
+      if (phase === PHASE.BETTING) handleDeal()
+      else if (phase === PHASE.SETTING) handleConfirmHand()
+      else if (phase === PHASE.RESULT) handleNextRound()
+    } else if ((e.key === 'h' || e.key === 'H') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleSetByHouseWay()
+    } else if ((e.key === 'z' || e.key === 'Z') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleUndo()
+    } else if ((e.key === 'r' || e.key === 'R') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleResetHand()
     }
+  })
+
+  useEffect(() => {
+    const onKeyDown = e => handleShortcut(e)
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [phase, playerHandComplete, showSettings, showStats, showHistory])
+  }, [])
 
   function handleResetWallet(newWallet) {
     updateState(() => initState(newWallet))
@@ -181,6 +234,16 @@ export default function App() {
             </button>
             <button
               className="btn-stats"
+              onClick={handleToggleHaptics}
+              title={hapticsOn ? 'Haptics on' : 'Haptics off'}
+              aria-label={hapticsOn ? 'Turn haptics off' : 'Turn haptics on'}
+              aria-pressed={hapticsOn}
+              style={hapticsOn ? undefined : { opacity: 0.45 }}
+            >
+              📳
+            </button>
+            <button
+              className="btn-stats"
               onClick={() => setShowStats(true)}
               title="Statistics"
               aria-label="Statistics"
@@ -203,6 +266,7 @@ export default function App() {
       <main className={`game-area${phase !== PHASE.BETTING ? ' game-area-no-header' : ''}`}>
         {/* Dealer section always at top */}
         <DealerSection
+          key={`d-${dealId}`}
           dealerFront={dealerFront}
           dealerBack={dealerBack}
           backResult={showDealerResult ? flipResult(backResult) : null}
@@ -227,6 +291,7 @@ export default function App() {
 
         {(phase === 'SETTING' || phase === 'RESULT') && (
           <PlayerSection
+            key={`p-${dealId}`}
             phase={phase}
             playerCards={playerCards}
             playerBack={playerBack}
@@ -239,18 +304,38 @@ export default function App() {
 
         {/* Setting phase controls */}
         {phase === 'SETTING' && (
-          <div className="setting-controls">
-            <button className="btn-houseway" onClick={handleSetByHouseWay} title="Set house way (H)">
-              House Way
-            </button>
-            <button
-              className="btn-confirm-hand"
-              onClick={handleConfirmHand}
-              disabled={!playerHandComplete}
-              title="Confirm hand (Enter)"
-            >
-              {playerHandComplete ? 'Confirm Hand' : `Set All Cards (${playerBack.length + playerFront.length}/7)`}
-            </button>
+          <div className="setting-controls-wrap">
+            {handIsFoul && (
+              <div className={`foul-warning${foulArmed ? ' foul-warning-armed' : ''}`} role="alert">
+                ⚠ Foul: your front hand beats your back hand — this hand loses.
+              </div>
+            )}
+            <div className="setting-controls">
+              <button className="btn-small" onClick={handleUndo} disabled={!canUndo} title="Undo last move (Z)">
+                ↶ Undo
+              </button>
+              <button className="btn-small" onClick={handleResetHand} disabled={!canReset} title="Clear both hands (R)">
+                Reset
+              </button>
+              <button className="btn-houseway" onClick={handleSetByHouseWay} title="Set house way (H)">
+                House Way
+              </button>
+              <button
+                className={`btn-confirm-hand${handIsFoul ? ' btn-confirm-foul' : ''}`}
+                onClick={handleConfirmHand}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && e.repeat) e.preventDefault()
+                }}
+                disabled={!playerHandComplete}
+                title="Confirm hand (Enter)"
+              >
+                {!playerHandComplete
+                  ? `Set All Cards (${playerBack.length + playerFront.length}/7)`
+                  : handIsFoul
+                    ? (foulArmed ? 'Tap to Play Foul' : 'Confirm Foul Hand')
+                    : 'Confirm Hand'}
+              </button>
+            </div>
           </div>
         )}
       </main>
@@ -270,6 +355,11 @@ export default function App() {
           paiGowSideResult={paiGowSideResult}
           fortuneSideResult={fortuneSideResult}
           onNext={handleNextRound}
+          onRebet={() => handleRebet(1)}
+          onDouble={() => handleRebet(2)}
+          canRebet={bet + sideTotal <= wallet}
+          canDouble={bet * 2 + sideTotal <= wallet}
+          wallet={wallet}
         />
       )}
 
