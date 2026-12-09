@@ -29,10 +29,26 @@ export function makeDeck() {
   return deck
 }
 
+// Unbiased random integer in [0, max) from the OS cryptographic RNG.
+// Rejection sampling avoids modulo bias.
+function secureRandomInt(max) {
+  const range = 0x100000000 // 2^32
+  const limit = range - (range % max)
+  const buf = new Uint32Array(1)
+  let x
+  do {
+    crypto.getRandomValues(buf)
+    x = buf[0]
+  } while (x >= limit)
+  return x % max
+}
+
+// Fisher-Yates shuffle driven by a cryptographically secure RNG, so every
+// one of the 54! orderings is equally likely.
 export function shuffle(deck) {
   const d = [...deck]
   for (let i = d.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = secureRandomInt(i + 1);
     [d[i], d[j]] = [d[j], d[i]]
   }
   return d

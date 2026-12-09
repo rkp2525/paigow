@@ -44,12 +44,16 @@ export default function PlayerSection({
       if (dragMoved.current && drag) {
         const el = document.elementFromPoint(e.clientX, e.clientY)
         const zone = el?.closest('[data-zone]')?.dataset?.zone
-        if (zone) dropCard(drag.card, zone)
+        const targetCardId = el?.closest('[data-card-id]')?.dataset?.cardId
+        if (zone) dropCard(drag.card, zone, targetCardId)
       }
       setDrag(null)
       setOverZone(null)
-      dragMoved.current = false
       dragStart.current = null
+      // Defer the reset so the click that follows a drag isn't treated as a tap
+      const wasDrag = dragMoved.current
+      if (wasDrag) setTimeout(() => { dragMoved.current = false }, 0)
+      else dragMoved.current = false
     }
 
     window.addEventListener('pointermove', onMove)
@@ -69,8 +73,30 @@ export default function PlayerSection({
     setDrag({ card, x: e.clientX, y: e.clientY })
   }
 
-  // Move card into a target zone, removing it from wherever it currently is
-  function dropCard(card, targetZone) {
+  // Move card into a target zone, removing it from wherever it currently is.
+  // If the target zone is full (e.g. after house way), swap with the card
+  // dropped on, or the last card in that zone, so hands stay editable.
+  function dropCard(card, targetZone, targetCardId) {
+    const inFront = playerFront.some(c => c.id === card.id)
+    const inBack = playerBack.some(c => c.id === card.id)
+    const zoneCards = targetZone === 'front' ? playerFront : targetZone === 'back' ? playerBack : null
+    const zoneCap = targetZone === 'front' ? 2 : 5
+    const sameZone = (targetZone === 'front' && inFront) || (targetZone === 'back' && inBack)
+
+    // Dropped directly on another card: swap with it
+    const dropTarget = targetCardId != null
+      ? playerCards.find(c => String(c.id) === String(targetCardId))
+      : null
+    if (dropTarget && dropTarget.id !== card.id) {
+      swapCards(card, dropTarget)
+      return
+    }
+
+    if (zoneCards && !sameZone && zoneCards.length >= zoneCap) {
+      swapCards(card, zoneCards[zoneCards.length - 1])
+      return
+    }
+
     let newBack = playerBack.filter(c => c.id !== card.id)
     let newFront = playerFront.filter(c => c.id !== card.id)
 
@@ -82,23 +108,8 @@ export default function PlayerSection({
     onSetHand(newBack, newFront)
   }
 
-  // Tap-to-select: first tap selects, second tap on a zone or another card moves/swaps
-  function handleCardClick(card) {
-    if (phase !== 'SETTING') return
-    if (dragMoved.current) return // was a drag, not a tap
-
-    if (selected === null) {
-      setSelected(card.id)
-      return
-    }
-    if (selected === card.id) {
-      setSelected(null)
-      return
-    }
-
-    const srcCard = playerCards.find(c => c.id === selected)
-    if (!srcCard) { setSelected(null); return }
-
+  // Swap two cards' positions, wherever each currently lives
+  function swapCards(srcCard, card) {
     const newBack = [...playerBack]
     const newFront = [...playerFront]
 
@@ -142,8 +153,28 @@ export default function PlayerSection({
       [resultBack[bi], resultBack[bj]] = [resultBack[bj], resultBack[bi]]
     }
 
-    setSelected(null)
     onSetHand(resultBack, resultFront)
+  }
+
+  // Tap-to-select: first tap selects, second tap on a zone or another card moves/swaps
+  function handleCardClick(card) {
+    if (phase !== 'SETTING') return
+    if (dragMoved.current) return // was a drag, not a tap
+
+    if (selected === null) {
+      setSelected(card.id)
+      return
+    }
+    if (selected === card.id) {
+      setSelected(null)
+      return
+    }
+
+    const srcCard = playerCards.find(c => c.id === selected)
+    if (!srcCard) { setSelected(null); return }
+
+    setSelected(null)
+    swapCards(srcCard, card)
   }
 
   function handleZoneClick(zone) {
@@ -153,6 +184,14 @@ export default function PlayerSection({
 
     const inFront = playerFront.some(c => c.id === srcCard.id)
     const inBack = playerBack.some(c => c.id === srcCard.id)
+
+    const zoneCards = zone === 'front' ? playerFront : playerBack
+    const zoneCap = zone === 'front' ? 2 : 5
+    if (((zone === 'front' && !inFront) || (zone === 'back' && !inBack)) && zoneCards.length >= zoneCap) {
+      setSelected(null)
+      swapCards(srcCard, zoneCards[zoneCards.length - 1])
+      return
+    }
 
     let newBack = [...playerBack]
     let newFront = [...playerFront]

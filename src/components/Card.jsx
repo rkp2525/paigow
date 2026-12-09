@@ -25,6 +25,7 @@ export default function Card({ card, selected, dragging, onClick, onPointerDown,
     <div
       className={`card${small ? ' card-sm' : ''}${selected ? ' card-selected' : ''}${dragging ? ' card-dragging' : ''}${onClick || onPointerDown ? ' card-clickable' : ''}${joker ? ' card-joker' : ''}`}
       style={{ '--card-color': color }}
+      data-card-id={card.id}
       onClick={onClick}
       onPointerDown={onPointerDown}
     >
