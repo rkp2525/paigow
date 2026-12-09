@@ -4,7 +4,7 @@ const RANK_DISPLAY = {
   '10': '10', 'J': 'J', 'Q': 'Q', 'K': 'K', 'A': 'A', 'JK': '★'
 }
 
-export default function Card({ card, selected, dragging, onClick, onPointerDown, small, faceDown }) {
+export default function Card({ card, selected, dragging, onClick, onPointerDown, small, faceDown, dealIndex }) {
   if (!card) return <div className={`card card-placeholder${small ? ' card-sm' : ''}`} />
 
   if (faceDown) {
@@ -15,6 +15,7 @@ export default function Card({ card, selected, dragging, onClick, onPointerDown,
     )
   }
 
+  const dealt = dealIndex != null
   const joker = isJoker(card)
   const suit = joker ? null : card.suit
   const color = joker ? 'purple' : SUIT_COLORS[suit]
@@ -23,8 +24,8 @@ export default function Card({ card, selected, dragging, onClick, onPointerDown,
 
   return (
     <div
-      className={`card${small ? ' card-sm' : ''}${selected ? ' card-selected' : ''}${dragging ? ' card-dragging' : ''}${onClick || onPointerDown ? ' card-clickable' : ''}${joker ? ' card-joker' : ''}`}
-      style={{ '--card-color': color }}
+      className={`card${small ? ' card-sm' : ''}${selected ? ' card-selected' : ''}${dragging ? ' card-dragging' : ''}${onClick || onPointerDown ? ' card-clickable' : ''}${joker ? ' card-joker' : ''}${dealt ? ' card-deal' : ''}`}
+      style={dealt ? { '--card-color': color, animationDelay: `${dealIndex * 70}ms` } : { '--card-color': color }}
       data-card-id={card.id}
       onClick={onClick}
       onPointerDown={onPointerDown}

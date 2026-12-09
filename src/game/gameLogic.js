@@ -78,6 +78,8 @@ export function createInitialState(wallet = DEFAULT_WALLET) {
     paiGowSideResult: null, // { highCardName, multiplier } if qualified, else null
     fortuneSideResult: null,// { handName, multiplier } if qualified, else null
     handHistory: [],        // [{outcome, bet, walletAfter, ...side bet stats}]
+    handUndo: [],           // snapshots of {back, front} for Undo while setting
+    dealId: 0,              // increments each deal; keys per-deal UI (animations)
   }
 }
 
@@ -107,11 +109,37 @@ export function dealRound(state) {
     fortuneSideResult: null,
     coachingHint: null,
     isAceHighPaiGow: false,
+    handUndo: [],
+    dealId: (state.dealId ?? 0) + 1,
   }
 }
 
+const sameIds = (a, b) => a.length === b.length && a.every((c, i) => c.id === b[i].id)
+
+// Sets the player's hands, remembering the previous arrangement for Undo.
 export function setPlayerHand(state, back5, front2) {
-  return { ...state, playerBack: back5, playerFront: front2 }
+  if (sameIds(state.playerBack, back5) && sameIds(state.playerFront, front2)) return state
+  const undo = [...(state.handUndo ?? []), { back: state.playerBack, front: state.playerFront }].slice(-30)
+  return { ...state, playerBack: back5, playerFront: front2, handUndo: undo }
+}
+
+// Steps back to the previous hand arrangement, if any.
+export function undoPlayerHand(state) {
+  const undo = state.handUndo ?? []
+  if (undo.length === 0) return state
+  const prev = undo[undo.length - 1]
+  return { ...state, playerBack: prev.back, playerFront: prev.front, handUndo: undo.slice(0, -1) }
+}
+
+// Puts all 7 cards back in the unassigned tray (undoable).
+export function resetPlayerHand(state) {
+  return setPlayerHand(state, [], [])
+}
+
+// True when the front hand outranks the back hand (a foul, which loses the bet).
+export function isFoulHand(back5, front2) {
+  if (back5.length !== 5 || front2.length !== 2) return false
+  return compareHands(evaluate5(back5), evaluate2(front2)) < 0
 }
 
 export function resolveRound(state) {
@@ -252,6 +280,7 @@ export function nextRound(state) {
     fortuneSideResult: null,
     coachingHint: null,
     isAceHighPaiGow: false,
+    handUndo: [],
     // paiGowSideBet and fortuneSideBet are intentionally preserved
   }
 }

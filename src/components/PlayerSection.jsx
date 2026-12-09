@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import Card from './Card.jsx'
 import HandLabel from './HandLabel.jsx'
 import { sortForDisplay } from '../game/cards.js'
+import { haptic } from '../haptics.js'
 
 export default function PlayerSection({
   phase,
@@ -13,6 +14,12 @@ export default function PlayerSection({
   frontResult,
 }) {
   const [selected, setSelected] = useState(null)
+  // Cards that have already played their deal-in animation (so moving a card
+  // between hands, which remounts it, doesn't replay it)
+  const animated = useRef(new Set())
+  useEffect(() => {
+    playerCards.forEach(c => animated.current.add(c.id))
+  })
   // drag: { card, x, y } — card being dragged and current pointer position
   const [drag, setDrag] = useState(null)
   const [overZone, setOverZone] = useState(null)
@@ -45,7 +52,7 @@ export default function PlayerSection({
         const el = document.elementFromPoint(e.clientX, e.clientY)
         const zone = el?.closest('[data-zone]')?.dataset?.zone
         const targetCardId = el?.closest('[data-card-id]')?.dataset?.cardId
-        if (zone) dropCard(drag.card, zone, targetCardId)
+        if (zone) { haptic.move(); dropCard(drag.card, zone, targetCardId) }
       }
       setDrag(null)
       setOverZone(null)
@@ -162,6 +169,7 @@ export default function PlayerSection({
     if (dragMoved.current) return // was a drag, not a tap
 
     if (selected === null) {
+      haptic.select()
       setSelected(card.id)
       return
     }
@@ -174,6 +182,7 @@ export default function PlayerSection({
     if (!srcCard) { setSelected(null); return }
 
     setSelected(null)
+    haptic.move()
     swapCards(srcCard, card)
   }
 
@@ -189,6 +198,7 @@ export default function PlayerSection({
     const zoneCap = zone === 'front' ? 2 : 5
     if (((zone === 'front' && !inFront) || (zone === 'back' && !inBack)) && zoneCards.length >= zoneCap) {
       setSelected(null)
+      haptic.move()
       swapCards(srcCard, zoneCards[zoneCards.length - 1])
       return
     }
@@ -205,6 +215,7 @@ export default function PlayerSection({
     }
 
     setSelected(null)
+    haptic.move()
     onSetHand(newBack, newFront)
   }
 
@@ -212,7 +223,10 @@ export default function PlayerSection({
     c => !playerBack.some(b => b.id === c.id) && !playerFront.some(f => f.id === c.id)
   )
   const showResult = phase === 'RESULT'
-  const draggingId = drag?.card?.id
+  // Only treat a card as "being dragged" once the pointer has actually moved;
+  // otherwise a plain click would hide the card (pointer-events: none) before
+  // the click lands and tap-to-select would never fire with a mouse.
+  const draggingId = drag && dragMoved.current ? drag.card.id : null
 
   // Order hands for reading left-to-right once locked in. Pure display —
   // evaluation is order-independent so this doesn't affect outcomes.
@@ -300,10 +314,11 @@ export default function PlayerSection({
             <span className="hand-count">{unassigned.length} remaining</span>
           </div>
           <div className="card-row card-row-scroll">
-            {unassigned.map(c => (
+            {unassigned.map((c, i) => (
               <Card
                 key={c.id}
                 card={c}
+                dealIndex={animated.current.has(c.id) ? undefined : i}
                 selected={selected === c.id}
                 dragging={draggingId === c.id}
                 onPointerDown={e => startDrag(e, c)}
