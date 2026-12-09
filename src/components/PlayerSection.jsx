@@ -313,7 +313,7 @@ export default function PlayerSection({
             Your Cards
             <span className="hand-count">{unassigned.length} remaining</span>
           </div>
-          <div className="card-row card-row-scroll">
+          <div className="card-row card-row-tray">
             {unassigned.map((c, i) => (
               <Card
                 key={c.id}
