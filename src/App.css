@@ -1317,8 +1317,24 @@ html, body, #root {
   .dealer-section > .hand-group,
   .player-section > .hand-group { margin-bottom: 0; }
 
-  .setting-controls { padding: 2px 0; }
-  .btn-small, .btn-houseway, .btn-confirm-hand { height: 32px; }
+  .setting-controls {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 2px 0;
+  }
+  .btn-small {
+    height: 32px;
+    padding-inline: 5px;
+  }
+  .btn-houseway, .btn-confirm-hand {
+    height: auto;
+    min-height: 32px;
+    min-width: min-content;
+    padding: 2px 4px;
+    white-space: normal;
+    font-size: 13px;
+    line-height: 1.15;
+  }
   .foul-warning { padding: 3px 8px; font-size: 11px; }
 
   .bet-controls { gap: 4px; padding: 2px 0; }

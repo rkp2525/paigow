@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useEffectEvent, useRef } from 'react'
 import { PHASE, dealRound, setPlayerHand, undoPlayerHand, resetPlayerHand, isFoulHand, resolveRound, nextRound, SIDE_BET_AMOUNT } from './game/gameLogic.js'
 import { applyHouseWay } from './game/houseWay.js'
 import { initState, saveSession, appendAllTimeEntry, loadAllTimeHistory, loadDeckColor, saveDeckColor, loadBgColor, saveBgColor } from './store/gameStore.js'
@@ -152,9 +152,9 @@ export default function App() {
   }, [state.phase])
 
   function handleConfirmHand() {
-    if (state.playerBack.length !== 5 || state.playerFront.length !== 2) return
+    if (!playerHandComplete) return
     // Fouled hands lose the bet, so make the player confirm that deliberately
-    if (isFoulHand(state.playerBack, state.playerFront) && !foulArmed) {
+    if (handIsFoul && !foulArmed) {
       haptic.warn()
       setFoulArmed(true)
       return
@@ -172,35 +172,36 @@ export default function App() {
     updateState(prev => nextRound(prev))
   }
 
-  // Keyboard shortcuts: Space/Enter advances the round (Deal → Confirm → Next),
-  // H sets the house way while setting. Handlers use functional setState, so the
-  // listener stays correct without depending on every handler identity.
-  useEffect(() => {
-    function onKeyDown(e) {
-      if (showSettings || showStats || showHistory) return
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
-      const tag = e.target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+  // Space/Enter advances the round. H, Z and R edit the hand while setting.
+  const handleShortcut = useEffectEvent(e => {
+    if (showSettings || showStats || showHistory) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    const tag = e.target?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
 
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault()
-        if (phase === PHASE.BETTING) handleDeal()
-        else if (phase === PHASE.SETTING) { if (playerHandComplete) handleConfirmHand() }
-        else if (phase === PHASE.RESULT) handleNextRound()
-      } else if ((e.key === 'h' || e.key === 'H') && phase === PHASE.SETTING) {
-        e.preventDefault()
-        handleSetByHouseWay()
-      } else if ((e.key === 'z' || e.key === 'Z') && phase === PHASE.SETTING) {
-        e.preventDefault()
-        handleUndo()
-      } else if ((e.key === 'r' || e.key === 'R') && phase === PHASE.SETTING) {
-        e.preventDefault()
-        handleResetHand()
-      }
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (e.target?.closest?.('button')) return
+      e.preventDefault()
+      if (phase === PHASE.BETTING) handleDeal()
+      else if (phase === PHASE.SETTING) handleConfirmHand()
+      else if (phase === PHASE.RESULT) handleNextRound()
+    } else if ((e.key === 'h' || e.key === 'H') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleSetByHouseWay()
+    } else if ((e.key === 'z' || e.key === 'Z') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleUndo()
+    } else if ((e.key === 'r' || e.key === 'R') && phase === PHASE.SETTING) {
+      e.preventDefault()
+      handleResetHand()
     }
+  })
+
+  useEffect(() => {
+    const onKeyDown = e => handleShortcut(e)
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [phase, playerHandComplete, foulArmed, showSettings, showStats, showHistory])
+  }, [])
 
   function handleResetWallet(newWallet) {
     updateState(() => initState(newWallet))
@@ -322,6 +323,9 @@ export default function App() {
               <button
                 className={`btn-confirm-hand${handIsFoul ? ' btn-confirm-foul' : ''}`}
                 onClick={handleConfirmHand}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && e.repeat) e.preventDefault()
+                }}
                 disabled={!playerHandComplete}
                 title="Confirm hand (Enter)"
               >
