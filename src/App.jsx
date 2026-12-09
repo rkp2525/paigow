@@ -330,7 +330,7 @@ export default function App() {
                 title="Confirm hand (Enter)"
               >
                 {!playerHandComplete
-                  ? `Set All Cards (${playerBack.length + playerFront.length}/7)`
+                  ? `Set Cards (${playerBack.length + playerFront.length}/7)`
                   : handIsFoul
                     ? (foulArmed ? 'Tap to Play Foul' : 'Confirm Foul Hand')
                     : 'Confirm Hand'}

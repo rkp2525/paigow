@@ -329,17 +329,20 @@ html, body, #root {
   gap: 6px;
 }
 
-/* Unassigned "your cards" tray — cards stay full-size (same as the front/back
-   hands you're building) and the tray scrolls horizontally instead of
-   shrinking cards to cram all 7 into one narrow row. */
-.card-row.card-row-scroll {
+/* Unassigned "your cards" tray — all 7 cards must be visible at once to make
+   a hand, so they shrink to share the row on narrow screens (never scroll),
+   and stay full-size wherever there's room. */
+.card-row.card-row-tray {
   flex-wrap: nowrap;
-  justify-content: flex-start;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scroll-padding-inline: 4px;
-  padding-bottom: 4px;
-  margin-bottom: -4px;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+}
+.card-row.card-row-tray > .card {
+  flex: 0 1 var(--card-w);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 0.7027;
 }
 
 /* ===== CARD ROW ===== */
@@ -477,6 +480,10 @@ html, body, #root {
 }
 
 .card-sm .card-joker-sym { font-size: clamp(12px, calc(var(--card-sm-h) * 0.293), 17px); }
+
+/* Keep the center symbol clear of the corners on shrunken tray cards */
+.card-row-tray .card-suit-lg,
+.card-row-tray .card-joker-sym { font-size: min(22px, 4.6vw); }
 
 /* ===== HAND LABEL ===== */
 .hand-label {
@@ -1223,6 +1230,13 @@ html, body, #root {
   font-size: 15px;
   font-weight: 800;
   cursor: pointer;
+}
+
+/* Very narrow phones: keep all four setting buttons on screen */
+@media (max-width: 360px) {
+  .setting-controls { gap: 4px; }
+  .btn-small { padding: 0 7px; font-size: 11px; }
+  .btn-houseway, .btn-confirm-hand { font-size: 11.5px; padding: 0 2px; }
 }
 
 /* ===== REBET / DOUBLE ===== */
